@@ -1,9 +1,10 @@
 use crate::py_parameters::Parameters;
 use crate::type_mapping;
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::{DateTime, Duration, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyFloat, PyInt, PyList, PyString};
+use pyo3::types::{PyDate, PyDateTime};
 use smallvec::SmallVec;
 
 #[derive(Debug, Clone)]
@@ -15,7 +16,8 @@ pub enum FastParameter {
     String(String),
     Bytes(Vec<u8>),
     Date(NaiveDate),
-    DateTime(NaiveDateTime)
+    DateTime(NaiveDateTime),
+    DateTimeOffset(DateTime<FixedOffset>),
 }
 
 impl tiberius::ToSql for FastParameter {
@@ -28,7 +30,8 @@ impl tiberius::ToSql for FastParameter {
             FastParameter::String(s) => s.to_sql(),
             FastParameter::Bytes(b) => b.to_sql(),
             FastParameter::Date(d) => d.to_sql(),
-            FastParameter::DateTime(dt) => dt.to_sql()
+            FastParameter::DateTime(dt) => dt.to_sql(),
+            FastParameter::DateTimeOffset(dt) => dt.to_sql(),
         }
     }
 }
@@ -63,11 +66,44 @@ pub fn python_to_fast_parameter(obj: &Bound<PyAny>) -> PyResult<FastParameter> {
     if let Ok(py_by) = obj.cast::<PyBytes>() {
         return Ok(FastParameter::Bytes(py_by.as_bytes().to_vec()));
     }
-    if let Ok(py_date) = obj.extract::<NaiveDate>() {
-        return Ok(FastParameter::Date(py_date));
+    if let Ok(py_dt) = obj.cast::<PyDateTime>() {
+        let local = NaiveDateTime::new(
+            py_dt.extract::<NaiveDate>()?,
+            NaiveTime::from_hms_micro_opt(
+                py_dt.getattr("hour")?.extract()?,
+                py_dt.getattr("minute")?.extract()?,
+                py_dt.getattr("second")?.extract()?,
+                py_dt.getattr("microsecond")?.extract()?,
+            )
+            .ok_or_else(|| PyValueError::new_err("Invalid time"))?,
+        );
+
+        let utc_offset = py_dt.call_method0("utcoffset")?;
+        if utc_offset.is_none() {
+            return Ok(FastParameter::DateTime(local));
+        }
+
+        let utc_offset = utc_offset.extract::<Duration>()?;
+        let offset_secs = utc_offset.num_seconds();
+        if utc_offset.subsec_nanos() != 0
+            || offset_secs % 60 != 0
+            || !(-14 * 60 * 60..=14 * 60 * 60).contains(&offset_secs)
+        {
+            return Err(PyValueError::new_err(
+                "Timezone offset must be within SQL Server's -14:00 to +14:00 range and have whole-minute precision",
+            ));
+        }
+
+        let offset = FixedOffset::east_opt(offset_secs as i32)
+            .ok_or_else(|| PyValueError::new_err("Invalid timezone offset"))?;
+
+        // Tiberius writes `naive_utc()` as the TDS local datetime component.
+        let aware = DateTime::<FixedOffset>::from_naive_utc_and_offset(local, offset);
+        return Ok(FastParameter::DateTimeOffset(aware));
     }
-    if let Ok(py_dt) = obj.extract::<NaiveDateTime>() {
-        return Ok(FastParameter::DateTime(py_dt));
+
+    if let Ok(py_date) = obj.cast::<PyDate>() {
+        return Ok(FastParameter::Date(py_date.extract::<NaiveDate>()?));
     }
 
     // Fallback for custom types
