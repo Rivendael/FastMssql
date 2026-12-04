@@ -317,6 +317,7 @@ fn fix_bulk_null_types(flat_data: &mut [FastParameter], col_count: usize) {
                 FastParameter::Bytes(_) => Some(TypedNull::Binary),
                 FastParameter::Date(_) => Some(TypedNull::Date),
                 FastParameter::DateTime(_) => Some(TypedNull::DateTime),
+                FastParameter::DateTimeOffset(_) => Some(TypedNull::DateTimeOffset),
                 FastParameter::Null(_) => None,
             })
             .unwrap_or(TypedNull::String); // all-null column → nvarchar null is safe

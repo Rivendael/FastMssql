@@ -139,16 +139,16 @@ MACOSX_DEPLOYMENT_TARGET = "10.15"
 
 [dependency-groups]
 dev = [
-    "ruff>=0.15.20",
-    "pytest==9.1.1",
-    "pytest-asyncio==1.4.0",
+    "ruff>=0.17.6",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
     "pytest-timeout==2.4.0",
     "psutil==7.2.2",            # For memory and process monitoring in stress tests
     "pytest-xdist==3.8.0",
-    "maturin==1.14.1",
-    "python-dotenv==1.2.2",
-    "cibuildwheel[uv]>=4.1.0",
-    "wheel==0.47.0",
-    "filelock==3.29.5",
-    "uvloop==0.22.1"
+    "maturin==1.16.0",
+    "python-dotenv==1.2.4",
+    "cibuildwheel[uv]>=4.3.5",
+    "wheel==0.48.0",
+    "filelock==4.3.2",
+    "uvloop==0.23.0"
 ]
